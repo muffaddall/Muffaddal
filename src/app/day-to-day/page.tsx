@@ -14,7 +14,7 @@ import {
   totalPaidForMonth,
 } from "@/lib/expenses";
 import { accountNetByPeriod, buildPeriodChain, type PeriodNet } from "@/lib/periods";
-import { getOutstandingReceivablesForTransactions } from "@/lib/receivables";
+import { getReceivablesForTransactions } from "@/lib/receivables";
 import { CATEGORY_LABELS, computePendingAccountNet, topLevelCategoryId, type Currency } from "@/lib/types";
 import {
   addMonths,
@@ -69,7 +69,13 @@ export default async function DayToDayPage({
   // paid from this account — used both for the diary's per-entry badge
   // and for the account-wide "owed to you" total on the Balance card.
   const expenseTransactionIds = accountTransactions.filter((tx) => tx.type === "expense").map((tx) => tx.id);
-  const outstandingReceivables = await getOutstandingReceivablesForTransactions(expenseTransactionIds);
+  const receivables = await getReceivablesForTransactions(expenseTransactionIds);
+  const outstandingReceivables = receivables.filter((r) => r.status === "outstanding");
+  // The income transactions logged when someone paid you back — money you
+  // were already counting on, not new income (see the budget chain below).
+  const repaymentTxIds = new Set(
+    receivables.filter((r) => r.status === "paid_back" && r.paidTransactionId).map((r) => r.paidTransactionId!)
+  );
   const outstandingByTx = new Map<string, number>();
   for (const r of outstandingReceivables) {
     outstandingByTx.set(r.transactionId, (outstandingByTx.get(r.transactionId) ?? 0) + r.amount);
@@ -146,15 +152,32 @@ export default async function DayToDayPage({
     ? computePendingAccountNet(accountTransactions, selectedAccountId)
     : 0;
 
-  // The spending budget: the same chain, but with every pending
-  // transaction taken off the viewed month up front, so the month starts
-  // from "Left After Bills" minus pending and each 10-day period gets a
-  // third of that. As a pending transaction clears it moves into its
-  // period's logged spend instead, so the total never double-counts it.
-  // Its month-end remaining is "After Pending Clears".
+  // The spending budget: the same chain, adjusted so money you already
+  // know about is spread evenly instead of landing as a lump:
+  // - every pending transaction is taken off the viewed month up front;
+  // - money people still owe you is added to it up front, since you can
+  //   count on getting it back;
+  // - a repayment (the income logged when someone pays you back) is moved
+  //   out of the 10-day period it landed in and into its month's base,
+  //   so it's spread over all three periods rather than inflating one.
+  // As a pending transaction clears or a debt gets repaid, the amount
+  // just moves from the up-front adjustment into the chain, so nothing is
+  // ever counted twice. Each 10-day period gets a third of the month, and
+  // the month-end remaining is "After Pending Clears".
+  const budgetNetByPeriod = selectedAccountId
+    ? accountNetByPeriod(
+        accountTransactions.filter((tx) => !repaymentTxIds.has(tx.id)),
+        selectedAccountId
+      )
+    : new Map<string, PeriodNet>();
   const budgetLeftoverByMonth = new Map(plannedLeftoverByMonth);
-  budgetLeftoverByMonth.set(monthKey, (plannedLeftoverByMonth.get(monthKey) ?? 0) + pendingNet);
-  const monthPeriods = buildPeriodChain(budgetLeftoverByMonth, netByPeriod, minMonthKey, monthKey).filter(
+  for (const tx of accountTransactions) {
+    if (!repaymentTxIds.has(tx.id) || !tx.cleared) continue;
+    const key = tx.date.slice(0, 7);
+    budgetLeftoverByMonth.set(key, (budgetLeftoverByMonth.get(key) ?? 0) + tx.amount);
+  }
+  budgetLeftoverByMonth.set(monthKey, (budgetLeftoverByMonth.get(monthKey) ?? 0) + pendingNet + totalOutstandingOwed);
+  const monthPeriods = buildPeriodChain(budgetLeftoverByMonth, budgetNetByPeriod, minMonthKey, monthKey).filter(
     (p) => p.monthKey === monthKey
   );
   const leftAfterPending = monthPeriods[2].remaining;
@@ -327,12 +350,17 @@ export default async function DayToDayPage({
               maskId="balance-after-pending"
               value={leftAfterPending}
               currency={selectedAccount.currency}
-              caption={
+              caption={[
                 pendingNet !== 0
                   ? `Left After Bills, once ${formatSignedMoney(pendingNet, selectedAccount.currency)} of pending spends go through`
-                  : "No pending transactions — same as Left After Bills"
-              }
-              owed={totalOutstandingOwed}
+                  : "Left After Bills, no pending spends",
+                totalOutstandingOwed > 0
+                  ? `incl. ${formatMoney(totalOutstandingOwed, selectedAccount.currency)} owed to you`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              owed={0}
               owedMaskId="after-pending-personal"
             />
             <StatCard
@@ -346,7 +374,7 @@ export default async function DayToDayPage({
                   ? `${formatMoney(monthPeriods[currentPeriodIndex].remaining, selectedAccount.currency)} left in days ${periodLabels[currentPeriodIndex]}, over ${activeDaysLeft} day${activeDaysLeft === 1 ? "" : "s"}`
                   : "Only shown for the current month"
               }
-              owed={dailySpendLimit !== null ? totalOutstandingOwed / activeDaysLeft : 0}
+              owed={0}
               owedMaskId="month-daily-personal"
               owedSuffix="/day"
             />
