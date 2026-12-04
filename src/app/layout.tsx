@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Bebas_Neue, Space_Grotesk } from "next/font/google";
 import "./globals.css";
+import FinanceCalculator from "@/components/FinanceCalculator";
 
 const bebasNeue = Bebas_Neue({
   variable: "--font-bebas-neue",
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-dvh bg-[var(--color-bg)] text-[var(--color-fg)] antialiased">
         {children}
+        <FinanceCalculator />
       </body>
     </html>
   );
