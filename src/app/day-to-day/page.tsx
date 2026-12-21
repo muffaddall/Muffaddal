@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { FinanceSectionTabs } from "@/components/FinanceSectionTabs";
@@ -15,7 +16,13 @@ import {
 } from "@/lib/expenses";
 import { accountNetByPeriod, buildPeriodChain, type PeriodNet } from "@/lib/periods";
 import { getReceivablesForTransactions } from "@/lib/receivables";
-import { CATEGORY_LABELS, computePendingAccountNet, topLevelCategoryId, type Currency } from "@/lib/types";
+import {
+  CATEGORY_LABELS,
+  computePendingAccountNet,
+  topLevelCategoryId,
+  transactionAccountDelta,
+  type Currency,
+} from "@/lib/types";
 import {
   addMonths,
   currentMonth,
@@ -200,12 +207,36 @@ export default async function DayToDayPage({
     if (i > currentPeriodIndex) return periodEndDays[i] - periodStartDays[i] + 1;
     return periodEndDays[i] - todayDay + 1;
   }
-  // Daily Spend Limit: what's left in the current 10-day period (of the
-  // pending-adjusted budget above) spread over its remaining days,
-  // including today.
-  const activeDaysLeft = isCurrentMonth ? daysLeftInPeriod(currentPeriodIndex) : 0;
-  const dailySpendLimit =
-    isCurrentMonth && activeDaysLeft > 0 ? monthPeriods[currentPeriodIndex].remaining / activeDaysLeft : null;
+  // Daily Spend Limit ("fixed daily"): what was left in the current 10-day
+  // period at the START of today, spread over its remaining days including
+  // today. Today's own spending doesn't move today's limit — it shows up in
+  // "Left today" instead, and rolls into tomorrow's recalculated limit.
+  // "Today" is the Dubai calendar date. If that date has already crossed into
+  // the next period while the rest of the page is still on the server's date
+  // (00:00–04:00 Dubai on the 1st/11th/21st), fall back to the server's date.
+  const dubaiToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dubai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const dubaiDay = Number(dubaiToday.slice(8, 10));
+  const dubaiPeriodIndex = dubaiDay <= 10 ? 0 : dubaiDay <= 20 ? 1 : 2;
+  const useDubaiDay = dubaiToday.slice(0, 7) === monthKey && dubaiPeriodIndex === currentPeriodIndex;
+  const limitDate = useDubaiDay ? dubaiToday : todayStr();
+  const limitDay = useDubaiDay ? dubaiDay : todayDay;
+  const activeDaysLeft = isCurrentMonth ? periodEndDays[currentPeriodIndex] - limitDay + 1 : 0;
+  // Today's net effect on the period figure: the same per-transaction amounts
+  // the period chain uses (budgetTransactions — receivable shares removed,
+  // repayments excluded — cleared deltas only). Negative = net spend.
+  const todayNet = selectedAccountId
+    ? budgetTransactions
+        .filter((tx) => tx.date === limitDate)
+        .reduce((sum, tx) => sum + transactionAccountDelta(tx, selectedAccountId), 0)
+    : 0;
+  const leftAtStartOfToday = monthPeriods[currentPeriodIndex].remaining - todayNet;
+  const dailySpendLimit = isCurrentMonth && activeDaysLeft > 0 ? leftAtStartOfToday / activeDaysLeft : null;
+  const leftToday = dailySpendLimit !== null ? dailySpendLimit + todayNet : null;
 
   const spentByDate = new Map<string, number>();
   for (const tx of accountDiaryTransactions) {
@@ -373,7 +404,26 @@ export default async function DayToDayPage({
               owed={0}
               owedMaskId="month-daily-personal"
               owedSuffix="/day"
-            />
+            >
+              {dailySpendLimit !== null && leftToday !== null && (
+                <div className="text-sm mt-2 pt-2 border-t border-white/10 space-y-0.5">
+                  <p>
+                    <span className="text-[var(--color-fg-dim)]">Today&apos;s limit </span>
+                    <MaskedAmount id="month-daily-today-limit">
+                      {formatMoney(dailySpendLimit, selectedAccount.currency)}
+                    </MaskedAmount>
+                  </p>
+                  <p>
+                    <span className="text-[var(--color-fg-dim)]">Left today </span>
+                    <span style={{ color: leftToday < 0 ? "var(--color-negative)" : undefined }}>
+                      <MaskedAmount id="month-daily-left-today">
+                        {formatMoney(leftToday, selectedAccount.currency)}
+                      </MaskedAmount>
+                    </span>
+                  </p>
+                </div>
+              )}
+            </StatCard>
             <div className="col-span-2 sm:col-span-4 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] p-4 text-center">
               <p className="text-xs mb-1" style={{ color: "var(--color-accent)" }}>
                 Total Expenses
@@ -631,6 +681,7 @@ function StatCard({
   owed,
   owedMaskId,
   owedSuffix = "",
+  children,
 }: {
   color: string;
   title: string;
@@ -641,6 +692,7 @@ function StatCard({
   owed: number;
   owedMaskId: string;
   owedSuffix?: string;
+  children?: ReactNode;
 }) {
   return (
     <div
@@ -671,6 +723,7 @@ function StatCard({
           </span>
         </p>
       )}
+      {children}
     </div>
   );
 }
