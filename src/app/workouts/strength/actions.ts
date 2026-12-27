@@ -22,7 +22,9 @@ export type StrengthDraftPayload = {
     notes: string;
     linkedToPrev: boolean;
     timed: boolean;
-    sets: { weight: string; reps: string; seconds: string; isWarmup: boolean }[];
+    /** Optional so drafts saved before assisted sets existed still load. */
+    assisted?: boolean;
+    sets: { weight: string; reps: string; seconds: string; isWarmup: boolean; assist?: string; isDrop?: boolean }[];
   }[];
 };
 
@@ -60,20 +62,25 @@ function validate(payload: StrengthDraftPayload): { error: string } | { input: S
     if (ex.sets.length === 0) return { error: `${name}: add at least one set.` };
     const sets: StrengthSaveInput["exercises"][number]["sets"] = [];
     for (const [j, s] of ex.sets.entries()) {
-      const weight = parseNum(s.weight) ?? 0;
+      // Assisted exercises enter the assistance instead of a weight.
+      const weight = ex.assisted ? 0 : (parseNum(s.weight) ?? 0);
       if (Number.isNaN(weight) || weight < 0) return { error: `${name}, set ${j + 1}: weight isn't valid.` };
+      const assist = ex.assisted ? (parseNum(s.assist ?? "") ?? 0) : 0;
+      if (Number.isNaN(assist) || assist < 0) return { error: `${name}, set ${j + 1}: assistance isn't valid.` };
+      const isWarmup = !!s.isWarmup;
+      const isDrop = !isWarmup && !!s.isDrop;
       if (ex.timed) {
         const seconds = parseNum(s.seconds);
         if (seconds === null || Number.isNaN(seconds) || seconds <= 0 || !Number.isInteger(seconds)) {
           return { error: `${name}, set ${j + 1}: enter the time in whole seconds.` };
         }
-        sets.push({ weightKg: weight, reps: null, durationSec: seconds, isWarmup: s.isWarmup });
+        sets.push({ weightKg: weight, reps: null, durationSec: seconds, isWarmup, assistKg: assist, isDrop });
       } else {
         const reps = parseNum(s.reps);
         if (reps === null || Number.isNaN(reps) || reps <= 0 || !Number.isInteger(reps)) {
           return { error: `${name}, set ${j + 1}: enter the reps.` };
         }
-        sets.push({ weightKg: weight, reps, durationSec: null, isWarmup: s.isWarmup });
+        sets.push({ weightKg: weight, reps, durationSec: null, isWarmup, assistKg: assist, isDrop });
       }
     }
     exercises.push({

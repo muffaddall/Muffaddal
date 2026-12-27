@@ -15,6 +15,8 @@ import {
   formatSet,
   formatShortDate,
   isWeightedRepSet,
+  repsOnlyExerciseIds,
+  setLabelColor,
   sessionTitle,
   setLabels,
   setVolume,
@@ -76,10 +78,11 @@ export default async function StrengthExerciseHistoryPage(props: PageProps<"/wor
 
   const occurrences = exerciseOccurrences(sessions, exercise.id); // newest first
   const kind = exerciseKind(occurrences);
+  const repsOnly = repsOnlyExerciseIds(sessions).has(exercise.id);
   const setBadges = badgesBySet(computePrBadges(sessions).filter((b) => b.exerciseId === exercise.id));
 
   const records: Record[] = [];
-  const describe = (b: { set: StrengthSet; occ: ExerciseOccurrence }) => `${formatSet(b.set)} · ${formatShortDate(b.occ.session.date)}`;
+  const describe = (b: { set: StrengthSet; occ: ExerciseOccurrence }) => `${formatSet(b.set, repsOnly)} · ${formatShortDate(b.occ.session.date)}`;
   if (kind === "weighted") {
     const best1rm = bestBy(occurrences, isWeightedRepSet, (s) => estimate1RM(s.weightKg, s.reps!));
     const bestVol = bestBy(occurrences, isWeightedRepSet, setVolume);
@@ -88,7 +91,7 @@ export default async function StrengthExerciseHistoryPage(props: PageProps<"/wor
     if (bestVol) records.push({ title: "Best set volume", value: formatKg(bestVol.value), detail: describe(bestVol), sessionId: bestVol.occ.session.id });
     if (heaviest) records.push({ title: "Heaviest weight", value: formatKg(heaviest.value), detail: describe(heaviest), sessionId: heaviest.occ.session.id });
   } else if (kind === "bodyweight") {
-    const most = bestBy(occurrences, (s) => s.reps !== null, (s) => s.reps ?? 0);
+    const most = bestBy(occurrences, (s) => s.reps !== null, (s) => s.reps ?? 0, (s) => -s.assistKg);
     if (most) records.push({ title: "Most reps", value: `${most.value}`, detail: describe(most), sessionId: most.occ.session.id });
   } else {
     const longest = bestBy(occurrences, (s) => s.durationSec !== null, (s) => s.durationSec ?? 0);
@@ -139,7 +142,7 @@ export default async function StrengthExerciseHistoryPage(props: PageProps<"/wor
                 <EmptyState title="Not enough data yet">The chart appears after two sessions.</EmptyState>
               ) : (
                 <GrowthChart
-                  points={points.map((p) => ({ date: p.occ.session.date, value: p.top.value, label: formatSet(p.top.set) }))}
+                  points={points.map((p) => ({ date: p.occ.session.date, value: p.top.value, label: formatSet(p.top.set, repsOnly) }))}
                   unit={kind === "weighted" ? "kg" : kind === "bodyweight" ? "reps" : "s"}
                 />
               )}
@@ -155,7 +158,7 @@ export default async function StrengthExerciseHistoryPage(props: PageProps<"/wor
                 <div className="rounded-2xl bg-[var(--color-surface)] border border-white/8 p-4 grid grid-cols-3 items-center text-center gap-2">
                   <div>
                     <p className="text-[11px] uppercase tracking-wide text-white/50">{thenLabel}</p>
-                    <p className="font-semibold mt-1">{formatSet(then.top.set)}</p>
+                    <p className="font-semibold mt-1">{formatSet(then.top.set, repsOnly)}</p>
                     <p className="text-[11px] text-white/45">{formatShortDate(then.occ.session.date)}</p>
                   </div>
                   <div>
@@ -175,7 +178,7 @@ export default async function StrengthExerciseHistoryPage(props: PageProps<"/wor
                   </div>
                   <div>
                     <p className="text-[11px] uppercase tracking-wide text-white/50">Latest</p>
-                    <p className="font-semibold mt-1">{formatSet(latest.top.set)}</p>
+                    <p className="font-semibold mt-1">{formatSet(latest.top.set, repsOnly)}</p>
                     <p className="text-[11px] text-white/45">{formatShortDate(latest.occ.session.date)}</p>
                   </div>
                 </div>
@@ -212,10 +215,10 @@ export default async function StrengthExerciseHistoryPage(props: PageProps<"/wor
                           return (
                             <div key={set.id} className="text-sm">
                               <div className="flex items-center gap-3">
-                                <span className="w-6 text-center font-semibold shrink-0" style={{ color: set.isWarmup ? "#fb923c" : "rgba(255,255,255,0.5)" }}>
+                                <span className="w-6 text-center font-semibold shrink-0" style={{ color: setLabelColor(set) }}>
                                   {labels[i]}
                                 </span>
-                                <span className={`flex-1 tabular-nums whitespace-nowrap ${set.isWarmup ? "text-white/60" : ""}`}>{formatSet(set)}</span>
+                                <span className={`flex-1 tabular-nums whitespace-nowrap ${set.isWarmup ? "text-white/60" : ""}`}>{formatSet(set, repsOnly)}</span>
                                 <span className={`tabular-nums text-right shrink-0 ${set.isWarmup ? "text-white/35" : "text-white/60"}`}>
                                   {displayed1RM(set) ?? ""}
                                 </span>

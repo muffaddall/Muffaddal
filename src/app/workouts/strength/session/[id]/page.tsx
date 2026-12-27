@@ -13,9 +13,12 @@ import {
   formatKg,
   formatSet,
   formatTime12h,
+  repsOnlyExerciseIds,
   sessionTitle,
   sessionTotalKg,
+  setLabelColor,
   setLabels,
+  type PrType,
   type StrengthSessionExercise,
 } from "@/lib/strength";
 import { LabelChip, PrPill, StrengthTitle } from "../../components";
@@ -32,6 +35,7 @@ export default async function StrengthSessionPage(props: PageProps<"/workouts/st
   const badges = computePrBadges(sessions);
   const sessionBadges = badges.filter((b) => b.sessionId === session.id);
   const setBadges = badgesBySet(sessionBadges);
+  const repsOnly = repsOnlyExerciseIds(sessions);
   const time = formatTime12h(session.time);
   const duration = formatDuration(session.durationMin);
   const month = session.date.slice(0, 7);
@@ -107,7 +111,7 @@ export default async function StrengthSessionPage(props: PageProps<"/workouts/st
                     </p>
                   )}
                   {block.exercises.map((ex) => (
-                    <ExerciseCard key={ex.id} ex={ex} setBadges={setBadges} />
+                    <ExerciseCard key={ex.id} ex={ex} setBadges={setBadges} repsOnly={repsOnly.has(ex.exerciseId)} />
                   ))}
                 </div>
               </div>
@@ -132,9 +136,11 @@ export default async function StrengthSessionPage(props: PageProps<"/workouts/st
 function ExerciseCard({
   ex,
   setBadges,
+  repsOnly,
 }: {
   ex: StrengthSessionExercise;
-  setBadges: Map<string, ("1rm" | "vol" | "weight")[]>;
+  setBadges: Map<string, PrType[]>;
+  repsOnly: boolean;
 }) {
   const labels = setLabels(ex.sets);
   return (
@@ -158,11 +164,11 @@ function ExerciseCard({
                 <div className="flex items-center gap-3">
                   <span
                     className="w-6 text-center font-semibold tabular-nums shrink-0"
-                    style={{ color: set.isWarmup ? "#fb923c" : "rgba(255,255,255,0.5)" }}
+                    style={{ color: setLabelColor(set) }}
                   >
                     {labels[i]}
                   </span>
-                  <span className={`flex-1 tabular-nums ${set.isWarmup ? "text-white/60" : ""}`}>{formatSet(set)}</span>
+                  <span className={`flex-1 tabular-nums ${set.isWarmup ? "text-white/60" : ""}`}>{formatSet(set, repsOnly)}</span>
                   <span className={`tabular-nums shrink-0 ${set.isWarmup ? "text-white/35" : "text-white/70"}`}>{e1rm ?? ""}</span>
                 </div>
                 {prs.length > 0 && (
