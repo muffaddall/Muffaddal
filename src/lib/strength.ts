@@ -77,6 +77,12 @@ export function isWeightedRepSet(set: StrengthSet): boolean {
   return !set.isWarmup && set.weightKg > 0 && set.reps !== null && set.reps > 0;
 }
 
+/** Estimated 1RM to show beside a set, rounded — warm-ups included (display only; warm-ups never count towards totals or PRs). Null for 0 kg and timed sets. */
+export function displayed1RM(set: StrengthSet): number | null {
+  if (set.weightKg <= 0 || set.reps === null || set.reps <= 0) return null;
+  return Math.round(estimate1RM(set.weightKg, set.reps));
+}
+
 export function setVolume(set: StrengthSet): number {
   return set.weightKg * (set.reps ?? 0);
 }
@@ -322,9 +328,9 @@ export function formatDuration(min: number | null): string | null {
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-/** "100 kg × 5", "BW × 12", "60 s", "20 kg × 45s". */
+/** "100 kg × 5", "0 kg × 12", "1m" (timed, no weight), "20 kg × 45s". */
 export function formatSet(set: StrengthSet): string {
-  const weight = set.weightKg > 0 ? formatKg(set.weightKg) : "BW";
+  const weight = formatKg(set.weightKg);
   if (set.reps !== null) return `${weight} × ${set.reps}`;
   const time = formatSeconds(set.durationSec ?? 0);
   return set.weightKg > 0 ? `${weight} × ${time}` : time;

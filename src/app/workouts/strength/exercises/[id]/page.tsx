@@ -6,6 +6,7 @@ import { getAllStrengthData } from "@/lib/strengthDb";
 import {
   badgesBySet,
   computePrBadges,
+  displayed1RM,
   estimate1RM,
   exerciseKind,
   exerciseOccurrences,
@@ -209,17 +210,23 @@ export default async function StrengthExerciseHistoryPage(props: PageProps<"/wor
                         {occ.sets.map((set, i) => {
                           const prs = setBadges.get(set.id) ?? [];
                           return (
-                            <div key={set.id} className="flex items-center gap-3 text-sm">
-                              <span className="w-6 text-center font-semibold" style={{ color: set.isWarmup ? "#fb923c" : "rgba(255,255,255,0.5)" }}>
-                                {labels[i]}
-                              </span>
-                              <span className="flex-1 tabular-nums">{formatSet(set)}</span>
-                              {prs.map((t) => (
-                                <PrPill key={t} type={t} />
-                              ))}
-                              <span className="tabular-nums text-white/60 w-10 text-right">
-                                {isWeightedRepSet(set) ? Math.round(estimate1RM(set.weightKg, set.reps!)) : ""}
-                              </span>
+                            <div key={set.id} className="text-sm">
+                              <div className="flex items-center gap-3">
+                                <span className="w-6 text-center font-semibold shrink-0" style={{ color: set.isWarmup ? "#fb923c" : "rgba(255,255,255,0.5)" }}>
+                                  {labels[i]}
+                                </span>
+                                <span className={`flex-1 tabular-nums whitespace-nowrap ${set.isWarmup ? "text-white/60" : ""}`}>{formatSet(set)}</span>
+                                <span className={`tabular-nums text-right shrink-0 ${set.isWarmup ? "text-white/35" : "text-white/60"}`}>
+                                  {displayed1RM(set) ?? ""}
+                                </span>
+                              </div>
+                              {prs.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1 pl-9">
+                                  {prs.map((t) => (
+                                    <PrPill key={t} type={t} />
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           );
                         })}
