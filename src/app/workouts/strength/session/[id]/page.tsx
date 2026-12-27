@@ -7,13 +7,12 @@ import {
   SUPERSET_COLORS,
   badgesBySet,
   computePrBadges,
-  estimate1RM,
+  displayed1RM,
   formatDuration,
   formatFullDate,
   formatKg,
   formatSet,
   formatTime12h,
-  isWeightedRepSet,
   sessionTitle,
   sessionTotalKg,
   setLabels,
@@ -153,7 +152,7 @@ function ExerciseCard({
         <div className="mt-2 flex flex-col">
           {ex.sets.map((set, i) => {
             const prs = setBadges.get(set.id) ?? [];
-            const e1rm = isWeightedRepSet(set) ? Math.round(estimate1RM(set.weightKg, set.reps!)) : null;
+            const e1rm = displayed1RM(set);
             return (
               <div key={set.id} className="py-1.5">
                 <div className="flex items-center gap-3">
@@ -164,7 +163,7 @@ function ExerciseCard({
                     {labels[i]}
                   </span>
                   <span className={`flex-1 tabular-nums ${set.isWarmup ? "text-white/60" : ""}`}>{formatSet(set)}</span>
-                  <span className="tabular-nums text-white/70 shrink-0">{e1rm !== null && !set.isWarmup ? e1rm : ""}</span>
+                  <span className={`tabular-nums shrink-0 ${set.isWarmup ? "text-white/35" : "text-white/70"}`}>{e1rm ?? ""}</span>
                 </div>
                 {prs.length > 0 && (
                   <div className="flex flex-wrap gap-1 mt-1 pl-9">
