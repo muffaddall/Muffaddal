@@ -13,6 +13,8 @@ const PARENT_OVERRIDES: Record<string, string> = {
   "/day-to-day/edit": "/day-to-day",
   "/day-to-day/receivables": "/day-to-day",
   "/vault/group": "/vault",
+  "/workouts/strength/month": "/workouts/strength",
+  "/workouts/strength/session": "/workouts/strength",
 };
 
 function parentPath(pathname: string): string {

@@ -147,6 +147,15 @@ export default async function WorkoutsPage() {
               </Link>
             ))}
             <Link
+              href="/workouts/strength"
+              className="rounded-2xl bg-[var(--color-surface)] border border-white/8 p-4 active:scale-[0.99] transition-transform"
+            >
+              <p className="font-bold text-lg mb-1" style={{ color: "var(--color-fitness)" }}>
+                Strength Trainer
+              </p>
+              <p className="text-sm text-white/55">Log lifts, track PRs and progress</p>
+            </Link>
+            <Link
               href="/workouts/padel"
               className="rounded-2xl bg-[var(--color-surface)] border border-white/8 p-4 active:scale-[0.99] transition-transform"
             >

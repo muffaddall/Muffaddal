@@ -1308,3 +1308,69 @@ create table if not exists habit_checks (
 create index if not exists habit_checks_date_idx on habit_checks (date);
 
 alter table habit_checks enable row level security;
+
+-- ---- Strength Trainer ----
+-- Additive only. Totals, estimated 1RMs and PRs are never stored — the app
+-- always calculates them from strength_sets, so workouts inserted directly
+-- into Supabase and ones entered on the site look identical.
+
+create table if not exists strength_exercises (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Unique ignoring upper/lower case ("Bench Press" = "bench press").
+create unique index if not exists strength_exercises_name_lower_idx on strength_exercises (lower(name));
+
+alter table strength_exercises enable row level security;
+
+create table if not exists strength_sessions (
+  id uuid primary key default gen_random_uuid(),
+  name text not null default '',
+  label text not null check (label in ('push', 'pull', 'legs', 'upper_body', 'lower_body', 'full_body', 'other')),
+  date date not null,
+  time time,
+  duration_min numeric,
+  notes text not null default '',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists strength_sessions_date_idx on strength_sessions (date);
+
+alter table strength_sessions enable row level security;
+
+-- One row per exercise in a workout, in order. Same superset_group number
+-- within a session = same superset.
+create table if not exists strength_session_exercises (
+  id uuid primary key default gen_random_uuid(),
+  session_id uuid not null references strength_sessions(id) on delete cascade,
+  exercise_id uuid not null references strength_exercises(id) on delete restrict,
+  position int not null,
+  notes text not null default '',
+  superset_group int,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists strength_session_exercises_session_idx on strength_session_exercises (session_id);
+create index if not exists strength_session_exercises_exercise_idx on strength_session_exercises (exercise_id);
+
+alter table strength_session_exercises enable row level security;
+
+-- set_order counts warm-ups too; weight_kg 0 = bodyweight. Every set needs
+-- reps or a duration (timed sets such as planks).
+create table if not exists strength_sets (
+  id uuid primary key default gen_random_uuid(),
+  session_exercise_id uuid not null references strength_session_exercises(id) on delete cascade,
+  set_order int not null,
+  weight_kg numeric not null default 0,
+  reps int,
+  duration_sec int,
+  is_warmup boolean not null default false,
+  created_at timestamptz not null default now(),
+  constraint strength_sets_reps_or_duration check (reps is not null or duration_sec is not null)
+);
+
+create index if not exists strength_sets_session_exercise_idx on strength_sets (session_exercise_id);
+
+alter table strength_sets enable row level security;
