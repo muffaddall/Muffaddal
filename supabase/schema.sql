@@ -1374,3 +1374,17 @@ create table if not exists strength_sets (
 create index if not exists strength_sets_session_exercise_idx on strength_sets (session_exercise_id);
 
 alter table strength_sets enable row level security;
+
+-- Assisted sets (e.g. assisted pull-ups: "−33 kg × 6") and drop sets.
+-- Additive: existing sets get 0 assistance and aren't drop sets.
+-- Assistance never counts towards total kg, 1RM or weight PRs; drop sets
+-- count towards totals and PRs but don't use up a set number.
+alter table strength_sets add column if not exists assist_kg numeric not null default 0;
+alter table strength_sets add column if not exists is_drop boolean not null default false;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'strength_sets_assist_kg_nonneg') then
+    alter table strength_sets add constraint strength_sets_assist_kg_nonneg check (assist_kg >= 0);
+  end if;
+end $$;

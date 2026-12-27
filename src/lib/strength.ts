@@ -38,6 +38,10 @@ export type StrengthSet = {
   reps: number | null;
   durationSec: number | null;
   isWarmup: boolean;
+  /** Machine assistance (e.g. assisted pull-ups). Never counts towards total kg, 1RM or weight PRs. */
+  assistKg: number;
+  /** Drop set: shown as "D", doesn't use up a set number, but counts towards totals and PRs. */
+  isDrop: boolean;
 };
 
 export type StrengthSessionExercise = {
@@ -96,10 +100,31 @@ export function sessionTotalKg(session: StrengthSession): number {
   return session.exercises.reduce((sum, ex) => sum + exerciseTotalKg(ex), 0);
 }
 
-/** Display numbers for sets: warm-ups get "W" and don't use up a number. */
+/** Display numbers for sets: warm-ups get "W", drop sets "D"; neither uses up a number. */
 export function setLabels(sets: StrengthSet[]): string[] {
   let n = 0;
-  return sets.map((s) => (s.isWarmup ? "W" : String(++n)));
+  return sets.map((s) => (s.isWarmup ? "W" : s.isDrop ? "D" : String(++n)));
+}
+
+export const WARMUP_COLOR = "#fb923c";
+export const DROP_COLOR = "#a78bfa";
+
+/** Colour for a set's number/letter: orange W, purple D, grey number. */
+export function setLabelColor(set: StrengthSet): string {
+  return set.isWarmup ? WARMUP_COLOR : set.isDrop ? DROP_COLOR : "rgba(255,255,255,0.5)";
+}
+
+/** Exercises that have only ever had 0 kg and no assistance (on any set) — their sets read "6 reps". */
+export function repsOnlyExerciseIds(sessions: StrengthSession[]): Set<string> {
+  const loaded = new Set<string>();
+  const seen = new Set<string>();
+  for (const session of sessions) {
+    for (const ex of session.exercises) {
+      seen.add(ex.exerciseId);
+      if (ex.sets.some((st) => st.weightKg > 0 || st.assistKg > 0)) loaded.add(ex.exerciseId);
+    }
+  }
+  return new Set([...seen].filter((id) => !loaded.has(id)));
 }
 
 // ---- Chronology ----
@@ -120,8 +145,8 @@ export function newestFirst(sessions: StrengthSession[]): StrengthSession[] {
 
 // ---- PRs ----
 
-export type PrType = "1rm" | "vol" | "weight";
-export const PR_TYPE_LABELS: Record<PrType, string> = { "1rm": "1RM", vol: "VOL.", weight: "WEIGHT" };
+export type PrType = "1rm" | "vol" | "weight" | "reps";
+export const PR_TYPE_LABELS: Record<PrType, string> = { "1rm": "1RM", vol: "VOL.", weight: "WEIGHT", reps: "REPS" };
 
 export type PrBadge = {
   type: PrType;
@@ -130,15 +155,16 @@ export type PrBadge = {
   exerciseId: string;
   exerciseName: string;
   setId: string;
-  value: number; // 1RM in kg (unrounded), volume in kg, or weight in kg
+  set: StrengthSet;
+  value: number; // 1RM in kg (unrounded), volume in kg, weight in kg, or reps
   weightKg: number;
   reps: number;
 };
 
 const EPS = 1e-9;
 
-/** Best set in one session for a PR type (earliest wins a tie; WEIGHT ties go to most reps first). */
-function bestSetFor(type: PrType, sets: StrengthSet[]): { set: StrengthSet; value: number } | null {
+/** Best set in one session for a weight-based PR type (earliest wins a tie; WEIGHT ties go to most reps first). */
+function bestSetFor(type: "1rm" | "vol" | "weight", sets: StrengthSet[]): { set: StrengthSet; value: number } | null {
   let best: { set: StrengthSet; value: number } | null = null;
   for (const set of sets) {
     const reps = set.reps ?? 0;
@@ -161,14 +187,29 @@ function bestSetFor(type: PrType, sets: StrengthSet[]): { set: StrengthSet; valu
  * Every PR badge across all sessions. Per exercise, sessions are walked
  * oldest first; in each one only the best set for each type can earn that
  * badge, and only if it beats every earlier session. The first session with
- * a qualifying set earns all three. Warm-ups, 0 kg and timed sets never count.
+ * a qualifying set earns all three. Warm-ups, 0 kg and timed sets never count
+ * for 1RM/VOL./WEIGHT, and assistance is ignored. Drop sets count.
+ *
+ * REPS: only for exercises that have never had a set above 0 kg. Most reps in
+ * one set (warm-ups and timed sets ignored); ties go to the least assistance,
+ * then the earliest set. Beating an earlier session means more reps, or the
+ * same reps with less assistance. The first time counts.
+ *
  * Always run over the full history, so adding/editing/deleting an older
  * workout re-shuffles later badges automatically.
  */
 export function computePrBadges(sessions: StrengthSession[]): PrBadge[] {
   const ordered = [...sessions].sort(compareSessionsChronologically);
-  const bestSoFar = new Map<string, Record<PrType, number>>();
+  const bestSoFar = new Map<string, Record<"1rm" | "vol" | "weight", number>>();
+  const bestReps = new Map<string, { reps: number; assist: number }>();
   const badges: PrBadge[] = [];
+
+  const everWeighted = new Set<string>();
+  for (const session of sessions) {
+    for (const ex of session.exercises) if (ex.sets.some((st) => st.weightKg > 0)) everWeighted.add(ex.exerciseId);
+  }
+  const beatsReps = (a: { reps: number; assist: number }, b: { reps: number; assist: number }) =>
+    a.reps > b.reps || (a.reps === b.reps && a.assist < b.assist - EPS);
 
   for (const session of ordered) {
     // An exercise could appear twice in one session — pool its sets.
@@ -181,7 +222,7 @@ export function computePrBadges(sessions: StrengthSession[]): PrBadge[] {
     for (const [exerciseId, { name, sets }] of setsByExercise) {
       if (sets.length === 0) continue;
       const prev = bestSoFar.get(exerciseId);
-      const next: Record<PrType, number> = prev ? { ...prev } : { "1rm": 0, vol: 0, weight: 0 };
+      const next: Record<"1rm" | "vol" | "weight", number> = prev ? { ...prev } : { "1rm": 0, vol: 0, weight: 0 };
       for (const type of ["1rm", "vol", "weight"] as const) {
         const best = bestSetFor(type, sets);
         if (!best) continue;
@@ -193,6 +234,7 @@ export function computePrBadges(sessions: StrengthSession[]): PrBadge[] {
             exerciseId,
             exerciseName: name,
             setId: best.set.id,
+            set: best.set,
             value: best.value,
             weightKg: best.set.weightKg,
             reps: best.set.reps ?? 0,
@@ -201,6 +243,39 @@ export function computePrBadges(sessions: StrengthSession[]): PrBadge[] {
         next[type] = Math.max(next[type], best.value);
       }
       bestSoFar.set(exerciseId, next);
+    }
+
+    // REPS, for exercises that have never had any weight.
+    const repSetsByExercise = new Map<string, { name: string; sets: StrengthSet[] }>();
+    for (const ex of session.exercises) {
+      if (everWeighted.has(ex.exerciseId)) continue;
+      const entry = repSetsByExercise.get(ex.exerciseId) ?? { name: ex.exerciseName, sets: [] };
+      entry.sets.push(...ex.sets.filter((st) => !st.isWarmup && st.reps !== null && st.reps > 0));
+      repSetsByExercise.set(ex.exerciseId, entry);
+    }
+    for (const [exerciseId, { name, sets }] of repSetsByExercise) {
+      let best: StrengthSet | null = null;
+      for (const st of sets) {
+        if (!best || beatsReps({ reps: st.reps!, assist: st.assistKg }, { reps: best.reps!, assist: best.assistKg })) best = st;
+      }
+      if (!best) continue;
+      const cand = { reps: best.reps!, assist: best.assistKg };
+      const prev = bestReps.get(exerciseId);
+      if (!prev || beatsReps(cand, prev)) {
+        badges.push({
+          type: "reps",
+          sessionId: session.id,
+          sessionDate: session.date,
+          exerciseId,
+          exerciseName: name,
+          setId: best.id,
+          set: best,
+          value: cand.reps,
+          weightKg: best.weightKg,
+          reps: cand.reps,
+        });
+        bestReps.set(exerciseId, cand);
+      }
     }
   }
   return badges;
@@ -242,7 +317,7 @@ export function exerciseKind(occurrences: ExerciseOccurrence[]): ExerciseKind {
 
 export type TopSet = { set: StrengthSet; value: number };
 
-/** The session's top set, by the measure that fits the exercise. Heaviest weight (ties → most reps → earliest) for weighted, most reps for bodyweight, longest time for timed. */
+/** The session's top set, by the measure that fits the exercise. Heaviest weight (ties → most reps → earliest) for weighted, most reps (ties → least assistance) for bodyweight, longest time for timed. */
 export function topSet(sets: StrengthSet[], kind: ExerciseKind): TopSet | null {
   const working = sets.filter((s) => !s.isWarmup);
   let best: TopSet | null = null;
@@ -258,10 +333,12 @@ export function topSet(sets: StrengthSet[], kind: ExerciseKind): TopSet | null {
       if (set.durationSec === null) continue;
       value = set.durationSec;
     }
+    const tied = !!best && Math.abs(value - best.value) <= EPS;
     if (
       !best ||
       value > best.value + EPS ||
-      (kind === "weighted" && Math.abs(value - best.value) <= EPS && (set.reps ?? 0) > (best.set.reps ?? 0))
+      (kind === "weighted" && tied && (set.reps ?? 0) > (best.set.reps ?? 0)) ||
+      (kind === "bodyweight" && tied && set.assistKg < best.set.assistKg - EPS)
     ) {
       best = { set, value };
     }
@@ -328,12 +405,20 @@ export function formatDuration(min: number | null): string | null {
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-/** "100 kg × 5", "0 kg × 12", "1m" (timed, no weight), "20 kg × 45s". */
-export function formatSet(set: StrengthSet): string {
-  const weight = formatKg(set.weightKg);
-  if (set.reps !== null) return `${weight} × ${set.reps}`;
+/**
+ * "100 kg × 5", "0 kg × 12", "−33 kg × 6" (assisted), "6 reps" (exercise that
+ * has never had weight or assistance — pass repsOnly), "1m" (timed), "20 kg × 45s".
+ */
+export function formatSet(set: StrengthSet, repsOnly = false): string {
+  const assist = set.assistKg > 0 ? `−${formatKg(set.assistKg)}` : "";
+  const load =
+    set.weightKg > 0 && assist ? `${formatKg(set.weightKg)} ${assist}` : assist || formatKg(set.weightKg);
+  if (set.reps !== null) {
+    if (repsOnly && set.weightKg <= 0 && !assist) return `${set.reps} rep${set.reps === 1 ? "" : "s"}`;
+    return `${load} × ${set.reps}`;
+  }
   const time = formatSeconds(set.durationSec ?? 0);
-  return set.weightKg > 0 ? `${weight} × ${time}` : time;
+  return set.weightKg > 0 || assist ? `${load} × ${time}` : time;
 }
 
 export function formatTime12h(time: string | null): string | null {

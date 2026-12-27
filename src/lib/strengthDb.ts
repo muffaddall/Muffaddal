@@ -36,6 +36,8 @@ type SetRow = {
   reps: number | null;
   duration_sec: number | null;
   is_warmup: boolean;
+  assist_kg: number | string | null;
+  is_drop: boolean | null;
 };
 
 const PAGE = 1000;
@@ -79,7 +81,7 @@ export async function getAllStrengthData(): Promise<{
     ),
     fetchAll<SetRow>(
       "strength_sets",
-      "id, session_exercise_id, set_order, weight_kg, reps, duration_sec, is_warmup"
+      "id, session_exercise_id, set_order, weight_kg, reps, duration_sec, is_warmup, assist_kg, is_drop"
     ),
   ]);
 
@@ -95,6 +97,8 @@ export async function getAllStrengthData(): Promise<{
       reps: r.reps,
       durationSec: r.duration_sec,
       isWarmup: r.is_warmup,
+      assistKg: Number(r.assist_kg) || 0,
+      isDrop: !!r.is_drop,
     });
     setsBySe.set(r.session_exercise_id, list);
   }
@@ -143,7 +147,14 @@ export type StrengthSaveInput = {
     name: string;
     notes: string;
     supersetGroup: number | null;
-    sets: { weightKg: number; reps: number | null; durationSec: number | null; isWarmup: boolean }[];
+    sets: {
+      weightKg: number;
+      reps: number | null;
+      durationSec: number | null;
+      isWarmup: boolean;
+      assistKg: number;
+      isDrop: boolean;
+    }[];
   }[];
 };
 
@@ -208,6 +219,8 @@ async function insertChildren(sessionId: string, input: StrengthSaveInput, exerc
       reps: s.reps,
       duration_sec: s.durationSec,
       is_warmup: s.isWarmup,
+      assist_kg: s.assistKg,
+      is_drop: s.isDrop,
     }))
   );
   if (setRows.length > 0) {

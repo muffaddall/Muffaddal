@@ -3,6 +3,7 @@ import {
   compareSessionsChronologically,
   formatSet,
   formatShortDate,
+  repsOnlyExerciseIds,
   type StrengthSession,
 } from "@/lib/strength";
 import type { LastTime, WorkoutDraft } from "./WorkoutForm";
@@ -13,6 +14,7 @@ export function buildLastTime(sessions: StrengthSession[], before: StrengthSessi
     .filter((s) => !before || (s.id !== before.id && compareSessionsChronologically(s, before) < 0))
     .sort((a, b) => compareSessionsChronologically(b, a));
   const out: LastTime = {};
+  const repsOnly = repsOnlyExerciseIds(sessions);
   for (const session of ordered) {
     for (const ex of session.exercises) {
       if (out[ex.exerciseId]) continue;
@@ -24,7 +26,9 @@ export function buildLastTime(sessions: StrengthSession[], before: StrengthSessi
           reps: s.reps !== null ? String(s.reps) : "",
           seconds: s.durationSec !== null ? String(s.durationSec) : "",
           isWarmup: s.isWarmup,
-          text: `${s.isWarmup ? "W " : ""}${formatSet(s)}`,
+          assist: s.assistKg > 0 ? String(s.assistKg) : "",
+          isDrop: s.isDrop,
+          text: `${s.isWarmup ? "W " : s.isDrop ? "D " : ""}${formatSet(s, repsOnly.has(ex.exerciseId))}`,
         })),
       };
     }
@@ -49,12 +53,15 @@ export function draftFromSession(session: StrengthSession): WorkoutDraft {
         notes: ex.notes,
         linkedToPrev: i > 0 && ex.supersetGroup !== null && prev?.supersetGroup === ex.supersetGroup,
         timed: ex.sets.length > 0 && ex.sets.every((s) => s.reps === null),
+        assisted: ex.sets.some((s) => s.assistKg > 0),
         sets: ex.sets.map((s) => ({
           key: s.id,
           weight: s.weightKg > 0 ? String(s.weightKg) : "",
           reps: s.reps !== null ? String(s.reps) : "",
           seconds: s.durationSec !== null ? String(s.durationSec) : "",
           isWarmup: s.isWarmup,
+          assist: s.assistKg > 0 ? String(s.assistKg) : "",
+          isDrop: s.isDrop,
         })),
       };
     }),

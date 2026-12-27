@@ -7,6 +7,8 @@ import {
   computePrBadges,
   estimate1RM,
   formatKg,
+  formatSet,
+  repsOnlyExerciseIds,
   formatShortDate,
   newestFirst,
   sessionTotalKg,
@@ -21,6 +23,7 @@ export default async function StrengthMonthPage(props: PageProps<"/workouts/stre
 
   const { sessions } = await getAllStrengthData();
   const badges = computePrBadges(sessions);
+  const repsOnly = repsOnlyExerciseIds(sessions);
   const monthSessions = newestFirst(sessions.filter((s) => s.date.startsWith(`${month}-`)));
   const monthIds = new Set(monthSessions.map((s) => s.id));
   const monthBadges = badges.filter((b) => monthIds.has(b.sessionId));
@@ -71,14 +74,16 @@ export default async function StrengthMonthPage(props: PageProps<"/workouts/stre
                   <div className="min-w-0">
                     <p className="text-sm font-semibold truncate">{b.exerciseName}</p>
                     <p className="text-xs text-white/50">
-                      {formatShortDate(b.sessionDate)} · {formatKg(b.weightKg)} × {b.reps}
+                      {formatShortDate(b.sessionDate)} · {formatSet(b.set, repsOnly.has(b.exerciseId))}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-sm tabular-nums">
                       {b.type === "1rm"
                         ? formatKg(Math.round(estimate1RM(b.weightKg, b.reps)))
-                        : formatKg(b.value)}
+                        : b.type === "reps"
+                          ? `${b.value} rep${b.value === 1 ? "" : "s"}`
+                          : formatKg(b.value)}
                     </span>
                     <PrPill type={b.type} />
                   </div>

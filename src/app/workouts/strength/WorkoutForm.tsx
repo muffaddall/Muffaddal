@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { STRENGTH_LABELS, STRENGTH_LABEL_NAMES, type StrengthExercise } from "@/lib/strength";
+import { DROP_COLOR, STRENGTH_LABELS, STRENGTH_LABEL_NAMES, WARMUP_COLOR, type StrengthExercise } from "@/lib/strength";
 import { saveStrengthWorkout, type StrengthDraftPayload } from "./actions";
 
 type DraftSet = StrengthDraftPayload["exercises"][number]["sets"][number] & { key: string };
@@ -12,7 +12,10 @@ export type WorkoutDraft = Omit<StrengthDraftPayload, "exercises"> & { exercises
 
 export type LastTime = Record<
   string,
-  { date: string; sets: { weight: string; reps: string; seconds: string; isWarmup: boolean; text: string }[] }
+  {
+    date: string;
+    sets: { weight: string; reps: string; seconds: string; isWarmup: boolean; assist: string; isDrop: boolean; text: string }[];
+  }
 >;
 
 const INPUT =
@@ -25,7 +28,7 @@ function newKey(): string {
 }
 
 function emptySet(): DraftSet {
-  return { key: newKey(), weight: "", reps: "", seconds: "", isWarmup: false };
+  return { key: newKey(), weight: "", reps: "", seconds: "", isWarmup: false, assist: "", isDrop: false };
 }
 
 function readDraft(storageKey: string): WorkoutDraft | null {
@@ -103,7 +106,7 @@ export default function WorkoutForm({
       exercises: d.exercises.map((e) => {
         if (e.key !== exKey) return e;
         const prev = e.sets[e.sets.length - 1];
-        // A new set copies the previous one (as a working set).
+        // A new set copies the previous one (as a working set; a drop set stays a drop set).
         const next: DraftSet = prev ? { ...prev, key: newKey(), isWarmup: false } : emptySet();
         return { ...e, sets: [...e.sets, next] };
       }),
@@ -137,7 +140,7 @@ export default function WorkoutForm({
       ...d,
       exercises: [
         ...d.exercises,
-        { key: newKey(), exerciseId, name, notes: "", linkedToPrev: false, timed: false, sets: [emptySet()] },
+        { key: newKey(), exerciseId, name, notes: "", linkedToPrev: false, timed: false, assisted: false, sets: [emptySet()] },
       ],
     }));
   }
@@ -145,9 +148,19 @@ export default function WorkoutForm({
     const last = lastTime[exerciseId];
     if (!last) return;
     const timed = last.sets.some((s) => s.seconds !== "" && s.reps === "");
+    const assisted = last.sets.some((s) => s.assist !== "");
     updateExercise(exKey, {
+      assisted,
       timed,
-      sets: last.sets.map((s) => ({ key: newKey(), weight: s.weight, reps: s.reps, seconds: s.seconds, isWarmup: s.isWarmup })),
+      sets: last.sets.map((s) => ({
+        key: newKey(),
+        weight: s.weight,
+        reps: s.reps,
+        seconds: s.seconds,
+        isWarmup: s.isWarmup,
+        assist: s.assist,
+        isDrop: s.isDrop,
+      })),
     });
   }
 
@@ -296,6 +309,14 @@ export default function WorkoutForm({
                 <input type="checkbox" checked={ex.timed} onChange={(e) => updateExercise(ex.key, { timed: e.target.checked })} />
                 Timed (seconds)
               </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={!!ex.assisted}
+                  onChange={(e) => updateExercise(ex.key, { assisted: e.target.checked })}
+                />
+                Assisted (kg of help)
+              </label>
             </div>
 
             {last ? (
@@ -314,29 +335,53 @@ export default function WorkoutForm({
 
             <div className="flex flex-col gap-1.5">
               {ex.sets.map((set) => {
-                const label = set.isWarmup ? "W" : String(++n);
+                const label = set.isWarmup ? "W" : set.isDrop ? "D" : String(++n);
                 return (
                   <div key={set.key} className="flex items-center gap-2">
                     <button
                       type="button"
-                      title="Tap to switch warm-up"
-                      onClick={() => updateSet(ex.key, set.key, { isWarmup: !set.isWarmup })}
+                      title="Tap to switch: warm-up (W) → drop set (D) → normal"
+                      onClick={() =>
+                        updateSet(
+                          ex.key,
+                          set.key,
+                          set.isWarmup
+                            ? { isWarmup: false, isDrop: true }
+                            : set.isDrop
+                              ? { isWarmup: false, isDrop: false }
+                              : { isWarmup: true, isDrop: false }
+                        )
+                      }
                       className="w-9 h-9 rounded-lg border border-[var(--color-border)] font-semibold shrink-0"
-                      style={{ color: set.isWarmup ? "#fb923c" : "rgba(255,255,255,0.75)" }}
+                      style={{ color: set.isWarmup ? WARMUP_COLOR : set.isDrop ? DROP_COLOR : "rgba(255,255,255,0.75)" }}
                     >
                       {label}
                     </button>
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      min="0"
-                      step="any"
-                      className={`${INPUT} w-full`}
-                      value={set.weight}
-                      placeholder="kg"
-                      aria-label="Weight in kg"
-                      onChange={(e) => updateSet(ex.key, set.key, { weight: e.target.value })}
-                    />
+                    {ex.assisted ? (
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        className={`${INPUT} w-full`}
+                        value={set.assist ?? ""}
+                        placeholder="−kg help"
+                        aria-label="Assistance in kg"
+                        onChange={(e) => updateSet(ex.key, set.key, { assist: e.target.value })}
+                      />
+                    ) : (
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        className={`${INPUT} w-full`}
+                        value={set.weight}
+                        placeholder="kg"
+                        aria-label="Weight in kg"
+                        onChange={(e) => updateSet(ex.key, set.key, { weight: e.target.value })}
+                      />
+                    )}
                     <span className="text-white/40 text-sm">×</span>
                     {ex.timed ? (
                       <input
@@ -368,7 +413,7 @@ export default function WorkoutForm({
                 );
               })}
             </div>
-            <p className="text-[11px] text-white/40">Tap a set number to make it a warm-up (W). Leave kg empty for bodyweight.</p>
+            <p className="text-[11px] text-white/40">Tap a set number to switch it: warm-up (W) → drop set (D) → normal. Leave kg empty for bodyweight.</p>
             <button
               type="button"
               onClick={() => addSet(ex.key)}
